@@ -371,11 +371,6 @@ export default function StudentPortal({ batchId }) {
       <header className="border-b border-white/10 bg-[#0D1018]/90 backdrop-blur sticky top-0 z-20">
         <div className="max-w-3xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <BrandLogo />
-          {batch && (
-            <span className="text-xs font-bold px-3 py-1 rounded-full bg-white/10 text-slate-200 border border-white/10 truncate max-w-[45%]">
-              {batch.name}
-            </span>
-          )}
         </div>
       </header>
 
