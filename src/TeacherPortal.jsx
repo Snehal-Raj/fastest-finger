@@ -747,7 +747,7 @@ export default function TeacherPortal() {
     return (
       <div className="min-h-screen bg-[#090B10] text-white flex flex-col items-center justify-center p-4">
         <div className="mb-8">
-          <BrandLogo />
+          <BrandLogo large />
         </div>
         <form onSubmit={(e) => e.preventDefault()} className="w-full max-w-md rounded-2xl bg-[#111520] border border-white/10 p-6 sm:p-8 space-y-5 shadow-2xl">
           <div className="flex items-center gap-2 text-[#D9F933] text-xs font-bold tracking-widest uppercase">
@@ -773,7 +773,7 @@ export default function TeacherPortal() {
   if (notTeacher) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center">
-        <BrandLogo />
+        <BrandLogo large />
         <div className="mt-8 max-w-md rounded-2xl bg-[#111520] border border-white/10 p-6 space-y-3">
           <AlertTriangle className="w-10 h-10 text-amber-400 mx-auto" />
           <h2 className="text-lg font-bold">This account isn't a teacher</h2>

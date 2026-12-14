@@ -1,13 +1,23 @@
 import React from 'react';
 import { Trophy } from 'lucide-react';
 import { formatElapsed } from '../lib/utils';
+import logoUrl from '../assets/curiousjr-logo.png';
 
-export function BrandLogo() {
+// large = big stacked logo for sign-in / welcome screens; default = header size
+export function BrandLogo({ large = false }) {
+  if (large) {
+    return (
+      <div className="flex flex-col items-center gap-3">
+        <img src={logoUrl} alt="Curious Jr by PW" width="128" height="128" className="w-28 h-28 sm:w-32 sm:h-32 drop-shadow-lg" />
+        <span className="text-base sm:text-lg font-black tracking-[0.18em] text-white uppercase">
+          FASTEST <span className="text-slate-300 font-semibold">FINGER</span>
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="flex items-center gap-2.5">
-      <div className="w-8 h-8 rounded-lg bg-[#D9F933] text-[#090B10] font-black text-lg flex items-center justify-center shadow">
-        Σ
-      </div>
+      <img src={logoUrl} alt="Curious Jr by PW" width="56" height="56" className="w-12 h-12 sm:w-14 sm:h-14 shrink-0 drop-shadow" />
       <span className="text-sm sm:text-base font-black tracking-[0.18em] text-white uppercase">
         FASTEST <span className="text-slate-300 font-semibold">FINGER</span>
       </span>

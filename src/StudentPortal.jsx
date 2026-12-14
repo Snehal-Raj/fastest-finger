@@ -347,7 +347,7 @@ export default function StudentPortal({ batchId }) {
   if (batchNotFound) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center">
-        <BrandLogo />
+        <BrandLogo large />
         <div className="mt-8 max-w-md rounded-2xl bg-[#111520] border border-white/10 p-6">
           <AlertTriangle className="w-10 h-10 text-amber-400 mx-auto mb-3" />
           <h2 className="text-lg font-bold">Class link not found</h2>

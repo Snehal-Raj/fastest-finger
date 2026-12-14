@@ -40,7 +40,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-6">
-      <BrandLogo />
+      <BrandLogo large />
       <div className="mt-8 w-full max-w-md rounded-2xl bg-[#111520] border border-white/10 p-6 sm:p-8 text-center space-y-5">
         <h1 className="text-2xl font-black">
           Solve it. Snap it. <span className="text-[#D9F933]">Make the Top 10.</span>
