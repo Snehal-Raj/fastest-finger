@@ -1,0 +1,109 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =====================================================================
+    //  EDIT THIS LINE: the Google email(s) you sign in with at ?admin=1
+    //  (all lowercase). Nobody else can act as the teacher.
+    // =====================================================================
+    function teacherEmails() {
+      return ['rajsnehal1200@gmail.com'];
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Teacher = signed in with Google (verified email) or email/password, using a listed email
+    function isTeacher() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider in ['google.com', 'password']
+        && request.auth.token.email.lower() in teacherEmails()
+        && (request.auth.token.firebase.sign_in_provider == 'password' || request.auth.token.email_verified == true);
+    }
+
+    // Teacher-only bookkeeping (which questions' answers to delete after 3 days)
+    match /meta/{docId} {
+      allow read, write: if isTeacher();
+    }
+
+    match /batches/{batchId} {
+      // Students can open their own batch link, but can't list every batch
+      allow get: if isSignedIn();
+      allow list, create, update, delete: if isTeacher();
+
+      match /questions/{questionId} {
+        function qPath() {
+          return /databases/$(database)/documents/batches/$(batchId)/questions/$(questionId);
+        }
+        function qData() {
+          return get(qPath()).data;
+        }
+
+        // Students can read the question showing now, but can't list old ones
+        allow get: if isSignedIn();
+        allow list, create, update, delete: if isTeacher();
+
+        // Leaderboard + published solution
+        match /public/{docId} {
+          allow read: if isTeacher()
+            || (isSignedIn() && docId == 'board'
+                && (qData().get('top10Mode', 'closed') == 'live' || qData().status != 'open'))
+            || (isSignedIn() && docId == 'solution'
+                && (qData().status != 'open'
+                    || exists(/databases/$(database)/documents/batches/$(batchId)/questions/$(questionId)/submissions/$(request.auth.uid))));
+          allow write: if isTeacher();
+        }
+
+        // Solution drafts: teacher only, never visible to students
+        match /private/{docId} {
+          allow read, write: if isTeacher();
+        }
+
+        // Answer photos: written once by the student together with the answer, read only by the teacher
+        match /photos/{photoId} {
+          allow read: if isTeacher();
+          allow create: if isSignedIn()
+            && request.auth.uid == photoId
+            && request.resource.data.keys().hasOnly(['photoDataUrl'])
+            && request.resource.data.photoDataUrl is string
+            && request.resource.data.photoDataUrl.size() < 300000
+            // must be sent in the same go as a brand-new answer
+            && !exists(/databases/$(database)/documents/batches/$(batchId)/questions/$(questionId)/submissions/$(photoId))
+            && getAfter(/databases/$(database)/documents/batches/$(batchId)/questions/$(questionId)/submissions/$(photoId)).data.status == 'pending';
+          allow update, delete: if isTeacher();
+        }
+
+        match /submissions/{submissionId} {
+          function validNewAnswer() {
+            let d = request.resource.data;
+            let q = qData();
+            return d.keys().hasOnly(['studentName', 'hash', 'source', 'left', 'leftMs', 'status', 'createdAt'])
+              && d.keys().hasAll(['studentName', 'status', 'createdAt'])
+              && d.status == 'pending'
+              // Server clock decides the time — students can't fake being first
+              && d.createdAt == request.time
+              && d.studentName is string && d.studentName.size() > 0 && d.studentName.size() <= 60
+              // the photo must arrive in the same go
+              && existsAfter(/databases/$(database)/documents/batches/$(batchId)/questions/$(questionId)/photos/$(submissionId))
+              && (!('hash' in d) || (d.hash is string && d.hash.size() <= 2000))
+              && (!('source' in d) || d.source in ['camera', 'upload'])
+              && (!('left' in d) || d.left is int)
+              && (!('leftMs' in d) || d.leftMs is int)
+              // No late answers
+              && q.status == 'open'
+              // "Live camera only" questions
+              && (q.get('cameraOnly', false) != true || d.get('source', '') == 'camera');
+          }
+
+          // A student can only see their own answer; the teacher sees all
+          allow get: if isTeacher() || (isSignedIn() && request.auth.uid == submissionId);
+          allow list: if isTeacher();
+          // One answer per student (the doc id is their sign-in id), create only
+          allow create: if isSignedIn() && request.auth.uid == submissionId && validNewAnswer();
+          allow update, delete: if isTeacher();
+        }
+      }
+    }
+  }
+}
