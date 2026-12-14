@@ -78,6 +78,7 @@ function PodiumSpot({ entry, rank, big }) {
       <p className={`mt-2 font-bold text-white truncate max-w-full ${big ? 'text-sm sm:text-base' : 'text-xs sm:text-sm'}`}>
         {entry ? entry.studentName : '—'}
       </p>
+      {entry?.mentorName && <p className="text-[10px] text-orange-100/70 truncate max-w-full">{entry.mentorName}</p>}
       <p className={`mb-2 ${big ? 'text-xs text-[#D9F933] font-semibold' : 'text-[11px] text-orange-100/80'}`}>
         {entry ? formatElapsed(entry.elapsedMs) : '—'}
       </p>
@@ -120,7 +121,10 @@ export function Top10Leaderboard({ top10 = [] }) {
               >
                 <div className="flex items-center gap-5 min-w-0">
                   <span className="w-8 text-xs font-bold text-orange-200/70">{rankNum}</span>
-                  <span className="text-sm font-semibold text-white truncate">{entry ? entry.studentName : '—'}</span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-white truncate">{entry ? entry.studentName : '—'}</span>
+                    {entry?.mentorName && <span className="block text-[10px] text-orange-200/60 truncate">Mentor: {entry.mentorName}</span>}
+                  </span>
                 </div>
                 <span className="text-xs font-mono text-orange-100/80">{entry ? formatElapsed(entry.elapsedMs) : ''}</span>
               </div>

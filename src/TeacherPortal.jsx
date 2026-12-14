@@ -549,7 +549,7 @@ export default function TeacherPortal() {
         const before = bSnap.exists() ? bSnap.data().top10 || [] : q.top10 || [];
         let next = before.filter((e) => e.id !== s.id);
         if (verdict === 'correct') {
-          next.push({ id: s.id, studentName: s.studentName, elapsedMs, at: atMs, hash: s.hash || null });
+          next.push({ id: s.id, studentName: s.studentName, mentorName: s.mentorName || '', elapsedMs, at: atMs, hash: s.hash || null });
           next.sort((x, y) => (x.at ?? x.submittedAtMs ?? 0) - (y.at ?? y.submittedAtMs ?? 0));
           next = next.slice(0, 10);
         }
@@ -632,8 +632,8 @@ export default function TeacherPortal() {
   const exportTop10Csv = () => {
     if (!top10.length) return;
     downloadCsv(`${currentBatch?.name || 'batch'}_Q${activeQuestion?.number || ''}_Top10.csv`, [
-      ['Rank', 'Student name', 'Time'],
-      ...top10.map((e, i) => [i + 1, e.studentName, formatElapsed(e.elapsedMs)]),
+      ['Rank', 'Student name', 'Mentor', 'Time'],
+      ...top10.map((e, i) => [i + 1, e.studentName, e.mentorName || '', formatElapsed(e.elapsedMs)]),
     ]);
   };
 
@@ -1304,7 +1304,10 @@ export default function TeacherPortal() {
           <div className="w-full max-w-3xl max-h-full flex flex-col rounded-2xl bg-[#111520] border border-white/15 overflow-hidden">
             <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3 border-b border-white/10">
               <div className="min-w-0 space-y-1.5">
-                <p className="font-bold truncate">{reviewing.studentName}</p>
+                <p className="font-bold truncate">
+                  {reviewing.studentName}
+                  {reviewing.mentorName && <span className="font-normal text-slate-400 text-sm"> · Mentor: {reviewing.mentorName}</span>}
+                </p>
                 <p className="text-xs text-slate-400 font-mono">Submitted in {formatElapsed(elapsedFor(reviewing, activeQuestion))}</p>
                 <SubFlags sub={reviewing} dupes={dupesFor(reviewing)} />
               </div>
@@ -1357,6 +1360,7 @@ function SubCard({ batchId, sub, question, dupes, onOpen, onGrade, onRetry, disa
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-bold truncate">{sub.studentName}</p>
+          {sub.mentorName && <p className="text-[11px] text-slate-300 truncate">Mentor: {sub.mentorName}</p>}
           <p className="text-[11px] text-slate-400 font-mono">{formatElapsed(elapsedFor(sub, question))}</p>
         </div>
         <span

@@ -55,6 +55,13 @@ export default function StudentPortal({ batchId }) {
       return '';
     }
   });
+  const [mentor, setMentor] = useState(() => {
+    try {
+      return localStorage.getItem('ff_mentor_name') || '';
+    } catch {
+      return '';
+    }
+  });
   const [mode, setMode] = useState('camera');
   const [cameraOpen, setCameraOpen] = useState(false);
   const [preview, setPreview] = useState(null); // { dataUrl, hash, source }
@@ -220,6 +227,10 @@ export default function StudentPortal({ batchId }) {
       setErrorMsg('Type your name first. It is printed on your photo.');
       return false;
     }
+    if (!mentor.trim()) {
+      setErrorMsg("Type your mentor's name first.");
+      return false;
+    }
     return true;
   };
 
@@ -273,6 +284,8 @@ export default function StudentPortal({ batchId }) {
     const trimmed = name.trim();
     if (!trimmed) return setErrorMsg('Please type your name first.');
     if (!nameKey(trimmed)) return setErrorMsg('Please type your real name.');
+    const mentorTrimmed = mentor.trim();
+    if (!mentorTrimmed) return setErrorMsg("Please type your mentor's name.");
     if (!preview) return setErrorMsg('Please take a photo of your solution first.');
     if (!question || question.status !== 'open') return setErrorMsg('Submissions are closed for this question.');
     if (cameraOnly && preview.source !== 'camera') {
@@ -284,6 +297,7 @@ export default function StudentPortal({ batchId }) {
     setErrorMsg('');
     try {
       localStorage.setItem('ff_student_name', trimmed);
+      localStorage.setItem('ff_mentor_name', mentorTrimmed);
     } catch {
       /* ignore */
     }
@@ -299,6 +313,7 @@ export default function StudentPortal({ batchId }) {
         wb.set(nameRef(batchId, question.id, nameKey(trimmed)), { uid: user.uid });
         wb.set(submissionRef(batchId, question.id, user.uid), {
           studentName: trimmed,
+          mentorName: mentorTrimmed.slice(0, 60),
           hash: preview.hash,
           source: preview.source,
           left: left.count,
@@ -454,6 +469,18 @@ export default function StudentPortal({ batchId }) {
                     placeholder="Type it now. Shown on the leaderboard"
                     maxLength={60}
                     autoComplete="name"
+                    className="w-full rounded-xl bg-[#090B10] border border-white/15 px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#D9F933]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold tracking-widest uppercase text-slate-400 mb-1.5">Mentor name</label>
+                  <input
+                    type="text"
+                    value={mentor}
+                    onChange={(e) => setMentor(e.target.value)}
+                    placeholder="Your mentor's name"
+                    maxLength={60}
                     className="w-full rounded-xl bg-[#090B10] border border-white/15 px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#D9F933]"
                   />
                 </div>

@@ -89,7 +89,7 @@ service cloud.firestore {
           function validNewAnswer() {
             let d = request.resource.data;
             let q = qData();
-            return d.keys().hasOnly(['studentName', 'hash', 'source', 'left', 'leftMs', 'status', 'createdAt'])
+            return d.keys().hasOnly(['studentName', 'mentorName', 'hash', 'source', 'left', 'leftMs', 'status', 'createdAt'])
               && d.keys().hasAll(['studentName', 'status', 'createdAt'])
               && d.status == 'pending'
               // Server clock decides the time — students can't fake being first
@@ -99,6 +99,7 @@ service cloud.firestore {
               && existsAfter(/databases/$(database)/documents/batches/$(batchId)/questions/$(questionId)/names/$(d.studentName.lower().replace('[ /.]+', '')))
               // the photo must arrive in the same go
               && existsAfter(/databases/$(database)/documents/batches/$(batchId)/questions/$(questionId)/photos/$(submissionId))
+              && (!('mentorName' in d) || (d.mentorName is string && d.mentorName.size() <= 60))
               && (!('hash' in d) || (d.hash is string && d.hash.size() <= 2000))
               && (!('source' in d) || d.source in ['camera', 'upload'])
               && (!('left' in d) || d.left is int)
