@@ -58,7 +58,7 @@ export default function App() {
             type="text"
             value={codeInput}
             onChange={(e) => setCodeInput(e.target.value)}
-            placeholder="e.g. e6xe9hn"
+            placeholder="e.g. 8mp01"
             className="flex-1 min-w-0 rounded-xl bg-[#090B10] border border-white/15 px-4 py-3 text-sm text-white focus:outline-none focus:border-[#D9F933]"
           />
           <button type="submit" className="rounded-full bg-[#D9F933] text-[#090B10] font-black text-sm px-5 py-3 flex items-center gap-1">
