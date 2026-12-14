@@ -74,6 +74,17 @@ service cloud.firestore {
           allow update, delete: if isTeacher();
         }
 
+        // One answer per NAME per question (stops a second answer from an incognito window or another phone)
+        match /names/{nameKey} {
+          allow read: if isTeacher();
+          allow create: if isSignedIn()
+            && request.resource.data.keys().hasOnly(['uid'])
+            && request.resource.data.uid == request.auth.uid
+            && !exists(/databases/$(database)/documents/batches/$(batchId)/questions/$(questionId)/submissions/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/batches/$(batchId)/questions/$(questionId)/submissions/$(request.auth.uid)).data.studentName.lower().replace('[ /.]+', '') == nameKey;
+          allow update, delete: if isTeacher();
+        }
+
         match /submissions/{submissionId} {
           function validNewAnswer() {
             let d = request.resource.data;
@@ -84,6 +95,8 @@ service cloud.firestore {
               // Server clock decides the time — students can't fake being first
               && d.createdAt == request.time
               && d.studentName is string && d.studentName.size() > 0 && d.studentName.size() <= 60
+              // the name must be locked in the same go (fails if the name was already used)
+              && existsAfter(/databases/$(database)/documents/batches/$(batchId)/questions/$(questionId)/names/$(d.studentName.lower().replace('[ /.]+', '')))
               // the photo must arrive in the same go
               && existsAfter(/databases/$(database)/documents/batches/$(batchId)/questions/$(questionId)/photos/$(submissionId))
               && (!('hash' in d) || (d.hash is string && d.hash.size() <= 2000))

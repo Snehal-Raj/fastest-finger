@@ -20,6 +20,10 @@ export const photoRef = (b, q, uid) => doc(db, 'batches', b, 'questions', q, 'ph
 // Teacher-only list of questions whose answers still need deleting after 3 days
 export const cleanupRef = () => doc(db, 'meta', 'cleanup');
 export const KEEP_DAYS = 3;
+// One answer per name per question: "Riya Sharma", "riya sharma" and "Riya.Sharma" are the same name.
+// MUST match the rule in firestore.rules: studentName.lower().replace('[ /.]+', '')
+export const nameKey = (name) => String(name || '').trim().toLowerCase().replace(/[ /.]+/g, '');
+export const nameRef = (b, q, key) => doc(db, 'batches', b, 'questions', q, 'names', key);
 
 // ---------------------------------------------------------------------------
 // Time helpers

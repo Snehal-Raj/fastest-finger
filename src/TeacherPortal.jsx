@@ -49,6 +49,8 @@ import {
   solutionRef,
   draftRef,
   photoRef,
+  nameRef,
+  nameKey,
   cleanupRef,
   KEEP_DAYS,
   questionStartMs,
@@ -503,6 +505,28 @@ export default function TeacherPortal() {
       await updateDoc(questionRef(selectedBatchId, activeQuestion.id), { solutionPublished: false });
     });
 
+  // Remove one answer so that student can send again (e.g. they sent the wrong photo)
+  const allowRetry = (sub) =>
+    run(async () => {
+      if (!activeQuestion) return;
+      if (!window.confirm(`Delete ${sub.studentName}'s answer so they can send it again?`)) return;
+      const b = selectedBatchId;
+      const qid = activeQuestion.id;
+      const bSnap = await getDoc(boardRef(b, qid));
+      const wb = writeBatch(db);
+      wb.delete(submissionRef(b, qid, sub.id));
+      wb.delete(photoRef(b, qid, sub.id));
+      const k = nameKey(sub.studentName);
+      if (k) wb.delete(nameRef(b, qid, k));
+      const top = bSnap.exists() ? bSnap.data().top10 || [] : [];
+      if (top.some((e) => e.id === sub.id)) {
+        wb.set(boardRef(b, qid), { top10: top.filter((e) => e.id !== sub.id), updatedAt: serverTimestamp() });
+      }
+      await wb.commit();
+      setAllSubs((prev) => prev.filter((x) => x.id !== sub.id));
+      if (reviewing?.id === sub.id) setReviewing(null);
+    });
+
   // Grade one answer. Runs as a transaction so fast clicks never overwrite each other.
   const gradeSubmission = async (sub, verdict) => {
     if (!activeQuestion || grading) return;
@@ -624,6 +648,8 @@ export default function TeacherPortal() {
       page.docs.forEach((d) => {
         wb.delete(d.ref);
         wb.delete(photoRef(batchId, qid, d.id));
+        const k = nameKey(d.data().studentName);
+        if (k) wb.delete(nameRef(batchId, qid, k));
       });
       await wb.commit();
       n += page.size;
@@ -1143,7 +1169,7 @@ export default function TeacherPortal() {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {queue.map((sub) => (
-                  <SubCard key={sub.id} batchId={selectedBatchId} sub={sub} question={activeQuestion} dupes={dupesFor(sub)} onOpen={() => { setZoom(false); setReviewing(sub); }} onGrade={gradeSubmission} disabled={grading} />
+                  <SubCard key={sub.id} batchId={selectedBatchId} sub={sub} question={activeQuestion} dupes={dupesFor(sub)} onOpen={() => { setZoom(false); setReviewing(sub); }} onGrade={gradeSubmission} onRetry={allowRetry} disabled={grading} />
                 ))}
               </div>
             )}
@@ -1163,7 +1189,7 @@ export default function TeacherPortal() {
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {allSubs.map((sub) => (
-                      <SubCard key={sub.id} batchId={selectedBatchId} sub={sub} question={activeQuestion} dupes={dupesFor(sub)} onOpen={() => { setZoom(false); setReviewing(sub); }} onGrade={gradeSubmission} disabled={grading} />
+                      <SubCard key={sub.id} batchId={selectedBatchId} sub={sub} question={activeQuestion} dupes={dupesFor(sub)} onOpen={() => { setZoom(false); setReviewing(sub); }} onGrade={gradeSubmission} onRetry={allowRetry} disabled={grading} />
                     ))}
                   </div>
                   {allSubs.length === 0 && <p className="text-xs text-slate-500">No answers yet.</p>}
@@ -1325,7 +1351,7 @@ export default function TeacherPortal() {
   );
 }
 
-function SubCard({ batchId, sub, question, dupes, onOpen, onGrade, disabled }) {
+function SubCard({ batchId, sub, question, dupes, onOpen, onGrade, onRetry, disabled }) {
   return (
     <div className="rounded-xl bg-[#090B10] border border-white/10 p-3 flex flex-col gap-2.5">
       <div className="flex items-start justify-between gap-2">
@@ -1370,6 +1396,9 @@ function SubCard({ batchId, sub, question, dupes, onOpen, onGrade, disabled }) {
           <X className="w-3.5 h-3.5" /> Reject
         </button>
       </div>
+      <button type="button" onClick={() => onRetry(sub)} className="text-[11px] font-semibold text-slate-500 hover:text-white">
+        Let them retry
+      </button>
     </div>
   );
 }

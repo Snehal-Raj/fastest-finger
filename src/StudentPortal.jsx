@@ -8,6 +8,8 @@ import {
   questionRef,
   submissionRef,
   photoRef,
+  nameRef,
+  nameKey,
   boardRef,
   solutionRef,
   questionStartMs,
@@ -270,6 +272,7 @@ export default function StudentPortal({ batchId }) {
   const handleSubmit = async () => {
     const trimmed = name.trim();
     if (!trimmed) return setErrorMsg('Please type your name first.');
+    if (!nameKey(trimmed)) return setErrorMsg('Please type your real name.');
     if (!preview) return setErrorMsg('Please take a photo of your solution first.');
     if (!question || question.status !== 'open') return setErrorMsg('Submissions are closed for this question.');
     if (cameraOnly && preview.source !== 'camera') {
@@ -292,6 +295,8 @@ export default function StudentPortal({ batchId }) {
       await withRetry(() => {
         const wb = writeBatch(db);
         wb.set(photoRef(batchId, question.id, user.uid), { photoDataUrl: preview.dataUrl });
+        // Locks this name for this question: nobody can send a second answer under it
+        wb.set(nameRef(batchId, question.id, nameKey(trimmed)), { uid: user.uid });
         wb.set(submissionRef(batchId, question.id, user.uid), {
           studentName: trimmed,
           hash: preview.hash,
@@ -312,7 +317,9 @@ export default function StudentPortal({ batchId }) {
       setPreview(null);
     } catch (err) {
       if (err?.code === 'permission-denied') {
-        setErrorMsg('Could not submit: submissions may have just closed, or you already submitted.');
+        setErrorMsg(
+          `Not sent. Either "${trimmed}" has already sent an answer for this question (only one answer per student), or submissions just closed. If it wasn't you, add your surname and try again.`
+        );
       } else {
         setErrorMsg('Upload failed (heavy traffic). Tap Submit again.');
       }
