@@ -212,7 +212,7 @@ export default function TeacherPortal() {
   const [cleanupList, setCleanupList] = useState([]);
   // Find a student
   const [search, setSearch] = useState('');
-  const [searchScope, setSearchScope] = useState('this');
+  const [searchScope, setSearchScope] = useState('all');
   const [searchResults, setSearchResults] = useState(null);
   const [searching, setSearching] = useState(false);
   const [busyMsg, setBusyMsg] = useState('');
@@ -331,7 +331,6 @@ export default function TeacherPortal() {
     setAllCursor(null);
     setAllHasMore(false);
     setShowAll(false);
-    setSearchResults(null);
     setHashes(activeQId ? loadHashes(activeQId) : {});
     if (!isPasswordUser || !selectedBatchId || !activeQId) return;
     const qy = query(
@@ -521,23 +520,35 @@ export default function TeacherPortal() {
   const runSearch = () =>
     run(async () => {
       const key = nameKey(search);
-      if (!key || !selectedBatchId) {
+      if (!key) {
         setSearchResults(null);
         return;
       }
       setSearching(true);
       try {
-        const qs = searchScope === 'this' ? (activeQuestion ? [activeQuestion] : []) : questions;
-        const out = [];
-        for (const q of qs) {
-          const snap = await getDocs(
-            query(namesCol(selectedBatchId, q.id), orderBy(documentId()), startAt(key), endAt(key + '\uf8ff'), limit(10))
-          );
-          const subs = await Promise.all(snap.docs.map((d) => getDoc(submissionRef(selectedBatchId, q.id, d.data().uid))));
-          subs.forEach((sd) => sd.exists() && out.push({ id: sd.id, ...sd.data(), _q: q }));
-          if (out.length >= 30) break;
+        // Which (batch, question) pairs to look in
+        let targets = [];
+        if (searchScope === 'this') {
+          if (activeQuestion) targets = [{ b: selectedBatchId, bName: currentBatch?.name, q: activeQuestion }];
+        } else if (searchScope === 'batch') {
+          targets = questions.map((q) => ({ b: selectedBatchId, bName: currentBatch?.name, q }));
+        } else {
+          for (const bt of batches || []) {
+            const qs = bt.id === selectedBatchId ? questions : (await getDocs(questionsCol(bt.id))).docs.map((d) => ({ id: d.id, ...d.data() }));
+            qs.forEach((q) => targets.push({ b: bt.id, bName: bt.name, q }));
+          }
         }
-        setSearchResults(out);
+        const out = [];
+        await Promise.all(
+          targets.map(async ({ b, bName, q }) => {
+            const snap = await getDocs(query(namesCol(b, q.id), orderBy(documentId()), startAt(key), endAt(key + '\uf8ff'), limit(10)));
+            const subs = await Promise.all(snap.docs.map((d) => getDoc(submissionRef(b, q.id, d.data().uid))));
+            subs.forEach((sd) => sd.exists() && out.push({ id: sd.id, ...sd.data(), _q: q, _b: b, _bName: bName }));
+          })
+        );
+        // newest first
+        out.sort((x, y) => (submissionMs(y) || 0) - (submissionMs(x) || 0));
+        setSearchResults(out.slice(0, 60));
       } finally {
         setSearching(false);
       }
@@ -562,7 +573,7 @@ export default function TeacherPortal() {
       }
       await wb.commit();
       setAllSubs((prev) => prev.filter((x) => x.id !== sub.id));
-      setSearchResults((prev) => prev && prev.filter((x) => !(x.id === sub.id && x._q?.id === qid)));
+      setSearchResults((prev) => prev && prev.filter((x) => !(x.id === sub.id && x._q?.id === qid && x._b === b)));
       if (reviewing?.id === sub.id) setReviewing(null);
     });
 
@@ -607,7 +618,7 @@ export default function TeacherPortal() {
 
       // Reflect immediately in the "all answers" list
       setAllSubs((prev) => prev.map((x) => (x.id === sub.id ? { ...x, status: verdict } : x)));
-      setSearchResults((prev) => prev && prev.map((x) => (x.id === sub.id && x._q?.id === qid ? { ...x, status: verdict } : x)));
+      setSearchResults((prev) => prev && prev.map((x) => (x.id === sub.id && x._q?.id === qid && x._b === b ? { ...x, status: verdict } : x)));
 
       if (closedNow && (solText.trim() || solPhoto)) {
         await saveDraft();
@@ -638,7 +649,7 @@ export default function TeacherPortal() {
     const onKey = (e) => {
       if (e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
       if (e.key === 'Escape') setReviewing(null);
-      if (reviewing._q && reviewing._q.id !== activeQuestion?.id) return;
+      if (reviewing._q && (reviewing._q.id !== activeQuestion?.id || (reviewing._b || selectedBatchId) !== selectedBatchId)) return;
       if (e.key === 'c' || e.key === 'C') gradeSubmission(reviewing, 'correct');
       if (e.key === 'r' || e.key === 'R') gradeSubmission(reviewing, 'rejected');
     };
@@ -939,6 +950,85 @@ export default function TeacherPortal() {
           </div>
         </Card>
 
+        {/* FIND A STUDENT */}
+        {currentBatch && (
+          <Card>
+            <SectionLabel num="🔍">Find a student</SectionLabel>
+            <div className="space-y-3">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  runSearch();
+                }}
+                className="flex flex-wrap gap-2"
+              >
+                <div className="flex-1 min-w-[12rem] relative">
+                  <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      if (!e.target.value.trim()) setSearchResults(null);
+                    }}
+                    placeholder="Find a student by name, e.g. Riya"
+                    className="w-full rounded-xl bg-[#111520] border border-white/15 pl-9 pr-3 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#D9F933]"
+                  />
+                </div>
+                <select
+                  value={searchScope}
+                  onChange={(e) => setSearchScope(e.target.value)}
+                  className="rounded-xl bg-[#111520] border border-white/15 px-3 py-2.5 text-xs text-white"
+                >
+                  <option value="all">All batches</option>
+                  <option value="batch">All questions in {currentBatch?.name}</option>
+                  {activeQuestion && <option value="this">Question showing now in {currentBatch?.name}</option>}
+                </select>
+                <button type="submit" disabled={searching} className="rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 px-5 py-2.5 text-xs font-bold">
+                  {searching ? 'Searching…' : 'Search'}
+                </button>
+              </form>
+              {searchResults && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-slate-400">
+                      {searchResults.length === 0
+                        ? `No answer found for "${search.trim()}". Try just the first name.`
+                        : `${searchResults.length} answer${searchResults.length > 1 ? 's' : ''} found for "${search.trim()}"`}
+                    </p>
+                    <button type="button" onClick={() => { setSearch(''); setSearchResults(null); }} className="text-xs text-slate-400 hover:text-white">
+                      Clear
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {searchResults.map((sub) => {
+                      const isActive = sub._b === selectedBatchId && sub._q?.id === activeQuestion?.id;
+                      return (
+                        <SubCard
+                          key={`${sub._b}/${sub._q?.id}/${sub.id}`}
+                          batchId={sub._b}
+                          sub={sub}
+                          question={sub._q}
+                          questionLabel={`${sub._bName || ''} · Q${sub._q?.number || ''} · ${sub._q?.text || ''}`}
+                          readOnly={!isActive}
+                          dupes={isActive ? dupesFor(sub) : []}
+                          onOpen={() => {
+                            setZoom(false);
+                            setReviewing(sub);
+                          }}
+                          onGrade={gradeSubmission}
+                          onRetry={allowRetry}
+                          disabled={grading}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          </Card>
+        )}
+
         {/* 02 QUESTION */}
         {activeQuestion && (
           <Card>
@@ -1172,79 +1262,6 @@ export default function TeacherPortal() {
           <Card>
             <SectionLabel num="06">Review</SectionLabel>
 
-            {/* Find a student */}
-            <div className="rounded-xl bg-[#090B10] border border-white/10 p-3 sm:p-4 space-y-3">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  runSearch();
-                }}
-                className="flex flex-wrap gap-2"
-              >
-                <div className="flex-1 min-w-[12rem] relative">
-                  <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="search"
-                    value={search}
-                    onChange={(e) => {
-                      setSearch(e.target.value);
-                      if (!e.target.value.trim()) setSearchResults(null);
-                    }}
-                    placeholder="Find a student by name, e.g. Riya"
-                    className="w-full rounded-xl bg-[#111520] border border-white/15 pl-9 pr-3 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#D9F933]"
-                  />
-                </div>
-                <select
-                  value={searchScope}
-                  onChange={(e) => setSearchScope(e.target.value)}
-                  className="rounded-xl bg-[#111520] border border-white/15 px-3 py-2.5 text-xs text-white"
-                >
-                  <option value="this">This question</option>
-                  <option value="all">All questions in this batch</option>
-                </select>
-                <button type="submit" disabled={searching} className="rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 px-5 py-2.5 text-xs font-bold">
-                  {searching ? 'Searching…' : 'Search'}
-                </button>
-              </form>
-              {searchResults && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs text-slate-400">
-                      {searchResults.length === 0
-                        ? `No answer found for "${search.trim()}". Try just the first name.`
-                        : `${searchResults.length} answer${searchResults.length > 1 ? 's' : ''} found for "${search.trim()}"`}
-                    </p>
-                    <button type="button" onClick={() => { setSearch(''); setSearchResults(null); }} className="text-xs text-slate-400 hover:text-white">
-                      Clear
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {searchResults.map((sub) => {
-                      const isActive = sub._q?.id === activeQuestion.id;
-                      return (
-                        <SubCard
-                          key={`${sub._q?.id}/${sub.id}`}
-                          batchId={selectedBatchId}
-                          sub={sub}
-                          question={sub._q}
-                          questionLabel={searchScope === 'all' ? `Q${sub._q?.number || ''} · ${sub._q?.text || ''}` : ''}
-                          readOnly={!isActive}
-                          dupes={isActive ? dupesFor(sub) : []}
-                          onOpen={() => {
-                            setZoom(false);
-                            setReviewing(sub);
-                          }}
-                          onGrade={gradeSubmission}
-                          onRetry={allowRetry}
-                          disabled={grading}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-
             <div className="rounded-xl bg-[#1B1710] border border-amber-500/25 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
               <span className="text-sm font-bold text-amber-300">
                 ✓ {top10.length} of 10 correct · {qOpen ? 'submissions open' : 'submissions closed'} ·{' '}
@@ -1424,7 +1441,7 @@ export default function TeacherPortal() {
                   {reviewing.mentorName && <span className="font-normal text-slate-400 text-sm"> · Mentor: {reviewing.mentorName}</span>}
                 </p>
                 <p className="text-xs text-slate-400 font-mono">
-                  {reviewing._q && reviewing._q.id !== activeQuestion?.id ? `Q${reviewing._q.number || ''} · ` : ''}
+                  {reviewing._q ? `${reviewing._bName ? reviewing._bName + ' · ' : ''}Q${reviewing._q.number || ''} · ` : ''}
                   Submitted in {formatElapsed(elapsedFor(reviewing, reviewing._q || activeQuestion))}
                 </p>
                 <SubFlags sub={reviewing} dupes={dupesFor(reviewing)} />
@@ -1440,14 +1457,14 @@ export default function TeacherPortal() {
             </div>
             <div className={`bg-black p-2 flex-1 overflow-auto ${zoom ? '' : 'flex justify-center items-center'}`}>
               <AnswerPhoto
-                batchId={selectedBatchId}
+                batchId={reviewing._b || selectedBatchId}
                 qid={reviewing._q?.id || activeQuestion?.id}
                 sub={reviewing}
                 onClick={() => setZoom((z) => !z)}
                 className={zoom ? 'max-w-none w-[180%] sm:w-[150%] cursor-zoom-out' : 'max-h-[62vh] object-contain rounded-lg cursor-zoom-in'}
               />
             </div>
-            {(!reviewing._q || reviewing._q.id === activeQuestion?.id) && (
+            {(!reviewing._q || (reviewing._q.id === activeQuestion?.id && (reviewing._b || selectedBatchId) === selectedBatchId)) && (
             <div className="p-3 sm:p-4 grid grid-cols-2 gap-3 border-t border-white/10">
               <button
                 type="button"
@@ -1528,7 +1545,7 @@ function SubCard({ batchId, sub, question, questionLabel, readOnly, dupes, onOpe
       </button>
       </>
       )}
-      {readOnly && <p className="text-[10px] text-slate-500">Open this question in section 04 to change the grade.</p>}
+      {readOnly && <p className="text-[10px] text-slate-500">To change the grade, open this batch and question first (sections 01 and 04).</p>}
     </div>
   );
 }
