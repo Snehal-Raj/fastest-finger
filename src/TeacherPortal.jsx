@@ -18,6 +18,9 @@ import {
   deleteField,
   arrayUnion,
   arrayRemove,
+  documentId,
+  startAt,
+  endAt,
 } from 'firebase/firestore';
 import { onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signOut } from 'firebase/auth';
 import {
@@ -37,6 +40,7 @@ import {
   Copy as CopyIcon,
   ZoomIn,
   Trash2,
+  Search,
 } from 'lucide-react';
 import { db, auth } from './firebase';
 import {
@@ -50,6 +54,7 @@ import {
   draftRef,
   photoRef,
   nameRef,
+  namesCol,
   nameKey,
   cleanupRef,
   KEEP_DAYS,
@@ -205,6 +210,11 @@ export default function TeacherPortal() {
   const [hashes, setHashes] = useState({});
 
   const [cleanupList, setCleanupList] = useState([]);
+  // Find a student
+  const [search, setSearch] = useState('');
+  const [searchScope, setSearchScope] = useState('this');
+  const [searchResults, setSearchResults] = useState(null);
+  const [searching, setSearching] = useState(false);
   const [busyMsg, setBusyMsg] = useState('');
   const [actionError, setActionError] = useState('');
   const [now, setNow] = useState(Date.now());
@@ -321,6 +331,7 @@ export default function TeacherPortal() {
     setAllCursor(null);
     setAllHasMore(false);
     setShowAll(false);
+    setSearchResults(null);
     setHashes(activeQId ? loadHashes(activeQId) : {});
     if (!isPasswordUser || !selectedBatchId || !activeQId) return;
     const qy = query(
@@ -505,6 +516,33 @@ export default function TeacherPortal() {
       await updateDoc(questionRef(selectedBatchId, activeQuestion.id), { solutionPublished: false });
     });
 
+  // Find a student's answer by name (start of the name is enough; capitals, spaces and dots don't matter).
+  // Uses the one-answer-per-name list, so each search costs only a few reads.
+  const runSearch = () =>
+    run(async () => {
+      const key = nameKey(search);
+      if (!key || !selectedBatchId) {
+        setSearchResults(null);
+        return;
+      }
+      setSearching(true);
+      try {
+        const qs = searchScope === 'this' ? (activeQuestion ? [activeQuestion] : []) : questions;
+        const out = [];
+        for (const q of qs) {
+          const snap = await getDocs(
+            query(namesCol(selectedBatchId, q.id), orderBy(documentId()), startAt(key), endAt(key + '\uf8ff'), limit(10))
+          );
+          const subs = await Promise.all(snap.docs.map((d) => getDoc(submissionRef(selectedBatchId, q.id, d.data().uid))));
+          subs.forEach((sd) => sd.exists() && out.push({ id: sd.id, ...sd.data(), _q: q }));
+          if (out.length >= 30) break;
+        }
+        setSearchResults(out);
+      } finally {
+        setSearching(false);
+      }
+    });
+
   // Remove one answer so that student can send again (e.g. they sent the wrong photo)
   const allowRetry = (sub) =>
     run(async () => {
@@ -524,6 +562,7 @@ export default function TeacherPortal() {
       }
       await wb.commit();
       setAllSubs((prev) => prev.filter((x) => x.id !== sub.id));
+      setSearchResults((prev) => prev && prev.filter((x) => !(x.id === sub.id && x._q?.id === qid)));
       if (reviewing?.id === sub.id) setReviewing(null);
     });
 
@@ -568,6 +607,7 @@ export default function TeacherPortal() {
 
       // Reflect immediately in the "all answers" list
       setAllSubs((prev) => prev.map((x) => (x.id === sub.id ? { ...x, status: verdict } : x)));
+      setSearchResults((prev) => prev && prev.map((x) => (x.id === sub.id && x._q?.id === qid ? { ...x, status: verdict } : x)));
 
       if (closedNow && (solText.trim() || solPhoto)) {
         await saveDraft();
@@ -598,6 +638,7 @@ export default function TeacherPortal() {
     const onKey = (e) => {
       if (e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
       if (e.key === 'Escape') setReviewing(null);
+      if (reviewing._q && reviewing._q.id !== activeQuestion?.id) return;
       if (e.key === 'c' || e.key === 'C') gradeSubmission(reviewing, 'correct');
       if (e.key === 'r' || e.key === 'R') gradeSubmission(reviewing, 'rejected');
     };
@@ -1130,6 +1171,80 @@ export default function TeacherPortal() {
         {activeQuestion && (
           <Card>
             <SectionLabel num="06">Review</SectionLabel>
+
+            {/* Find a student */}
+            <div className="rounded-xl bg-[#090B10] border border-white/10 p-3 sm:p-4 space-y-3">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  runSearch();
+                }}
+                className="flex flex-wrap gap-2"
+              >
+                <div className="flex-1 min-w-[12rem] relative">
+                  <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      if (!e.target.value.trim()) setSearchResults(null);
+                    }}
+                    placeholder="Find a student by name, e.g. Riya"
+                    className="w-full rounded-xl bg-[#111520] border border-white/15 pl-9 pr-3 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#D9F933]"
+                  />
+                </div>
+                <select
+                  value={searchScope}
+                  onChange={(e) => setSearchScope(e.target.value)}
+                  className="rounded-xl bg-[#111520] border border-white/15 px-3 py-2.5 text-xs text-white"
+                >
+                  <option value="this">This question</option>
+                  <option value="all">All questions in this batch</option>
+                </select>
+                <button type="submit" disabled={searching} className="rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 px-5 py-2.5 text-xs font-bold">
+                  {searching ? 'Searching…' : 'Search'}
+                </button>
+              </form>
+              {searchResults && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-slate-400">
+                      {searchResults.length === 0
+                        ? `No answer found for "${search.trim()}". Try just the first name.`
+                        : `${searchResults.length} answer${searchResults.length > 1 ? 's' : ''} found for "${search.trim()}"`}
+                    </p>
+                    <button type="button" onClick={() => { setSearch(''); setSearchResults(null); }} className="text-xs text-slate-400 hover:text-white">
+                      Clear
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {searchResults.map((sub) => {
+                      const isActive = sub._q?.id === activeQuestion.id;
+                      return (
+                        <SubCard
+                          key={`${sub._q?.id}/${sub.id}`}
+                          batchId={selectedBatchId}
+                          sub={sub}
+                          question={sub._q}
+                          questionLabel={searchScope === 'all' ? `Q${sub._q?.number || ''} · ${sub._q?.text || ''}` : ''}
+                          readOnly={!isActive}
+                          dupes={isActive ? dupesFor(sub) : []}
+                          onOpen={() => {
+                            setZoom(false);
+                            setReviewing(sub);
+                          }}
+                          onGrade={gradeSubmission}
+                          onRetry={allowRetry}
+                          disabled={grading}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="rounded-xl bg-[#1B1710] border border-amber-500/25 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
               <span className="text-sm font-bold text-amber-300">
                 ✓ {top10.length} of 10 correct · {qOpen ? 'submissions open' : 'submissions closed'} ·{' '}
@@ -1308,7 +1423,10 @@ export default function TeacherPortal() {
                   {reviewing.studentName}
                   {reviewing.mentorName && <span className="font-normal text-slate-400 text-sm"> · Mentor: {reviewing.mentorName}</span>}
                 </p>
-                <p className="text-xs text-slate-400 font-mono">Submitted in {formatElapsed(elapsedFor(reviewing, activeQuestion))}</p>
+                <p className="text-xs text-slate-400 font-mono">
+                  {reviewing._q && reviewing._q.id !== activeQuestion?.id ? `Q${reviewing._q.number || ''} · ` : ''}
+                  Submitted in {formatElapsed(elapsedFor(reviewing, reviewing._q || activeQuestion))}
+                </p>
                 <SubFlags sub={reviewing} dupes={dupesFor(reviewing)} />
               </div>
               <div className="flex items-center gap-1 shrink-0">
@@ -1323,12 +1441,13 @@ export default function TeacherPortal() {
             <div className={`bg-black p-2 flex-1 overflow-auto ${zoom ? '' : 'flex justify-center items-center'}`}>
               <AnswerPhoto
                 batchId={selectedBatchId}
-                qid={activeQuestion?.id}
+                qid={reviewing._q?.id || activeQuestion?.id}
                 sub={reviewing}
                 onClick={() => setZoom((z) => !z)}
                 className={zoom ? 'max-w-none w-[180%] sm:w-[150%] cursor-zoom-out' : 'max-h-[62vh] object-contain rounded-lg cursor-zoom-in'}
               />
             </div>
+            {(!reviewing._q || reviewing._q.id === activeQuestion?.id) && (
             <div className="p-3 sm:p-4 grid grid-cols-2 gap-3 border-t border-white/10">
               <button
                 type="button"
@@ -1347,6 +1466,7 @@ export default function TeacherPortal() {
                 <Check className="w-4 h-4" /> Correct <span className="hidden sm:inline text-[10px] opacity-60">(C)</span>
               </button>
             </div>
+            )}
           </div>
         </div>
       )}
@@ -1354,11 +1474,12 @@ export default function TeacherPortal() {
   );
 }
 
-function SubCard({ batchId, sub, question, dupes, onOpen, onGrade, onRetry, disabled }) {
+function SubCard({ batchId, sub, question, questionLabel, readOnly, dupes, onOpen, onGrade, onRetry, disabled }) {
   return (
     <div className="rounded-xl bg-[#090B10] border border-white/10 p-3 flex flex-col gap-2.5">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
+          {questionLabel && <p className="text-[10px] font-bold text-[#D9F933] truncate">{questionLabel}</p>}
           <p className="text-sm font-bold truncate">{sub.studentName}</p>
           {sub.mentorName && <p className="text-[11px] text-slate-300 truncate">Mentor: {sub.mentorName}</p>}
           <p className="text-[11px] text-slate-400 font-mono">{formatElapsed(elapsedFor(sub, question))}</p>
@@ -1382,6 +1503,8 @@ function SubCard({ batchId, sub, question, dupes, onOpen, onGrade, onRetry, disa
           <Eye className="w-4 h-4 mr-1" /> Open
         </span>
       </button>
+      {!readOnly && (
+      <>
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
@@ -1403,6 +1526,9 @@ function SubCard({ batchId, sub, question, dupes, onOpen, onGrade, onRetry, disa
       <button type="button" onClick={() => onRetry(sub)} className="text-[11px] font-semibold text-slate-500 hover:text-white">
         Let them retry
       </button>
+      </>
+      )}
+      {readOnly && <p className="text-[10px] text-slate-500">Open this question in section 04 to change the grade.</p>}
     </div>
   );
 }

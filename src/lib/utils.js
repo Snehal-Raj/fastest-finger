@@ -24,6 +24,7 @@ export const KEEP_DAYS = 3;
 // MUST match the rule in firestore.rules: studentName.lower().replace('[ /.]+', '')
 export const nameKey = (name) => String(name || '').trim().toLowerCase().replace(/[ /.]+/g, '');
 export const nameRef = (b, q, key) => doc(db, 'batches', b, 'questions', q, 'names', key);
+export const namesCol = (b, q) => collection(db, 'batches', b, 'questions', q, 'names');
 
 // ---------------------------------------------------------------------------
 // Time helpers
